@@ -1,0 +1,86 @@
+#!/bin/sh
+# Copyright (C) 2026 Bob Rosbag <mail@bobrosbag.nl>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tests of the update and environment scripts in a temporary directory.
+# The test Kickoff holds only the lines that the patch needs, taken from
+# the patch itself. KICKOFF=DIR also tests with a real Kickoff package.
+
+set -eu
+top=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "${tmp:?}"' EXIT
+fails=0
+
+export PLASMA_REBOOT_MENU_SOURCE="$tmp/kickoff"
+export PLASMA_REBOOT_MENU_STATEDIR="$tmp/state"
+export PLASMA_REBOOT_MENU_PATCH="$top/kickoff.patch"
+copy=$tmp/state/share/plasma/plasmoids/org.kde.plasma.kickoff
+menu=$copy/contents/ui/LeaveButtons.qml
+source_menu=$tmp/kickoff/contents/ui/LeaveButtons.qml
+
+check() { # description expected actual
+	if [ "$2" = "$3" ]; then
+		echo "ok   $1"
+	else
+		echo "FAIL $1: expected '$2', got '$3'"
+		fails=$((fails + 1))
+	fi
+}
+update() { sh "$top/plasma-reboot-menu-update.in" "$@"; }
+state() { if [ -e "$copy" ]; then echo copy; else echo none; fi; }
+
+# The old side of every hunk, at its own line number.
+old_side() {
+	awk '/^(---|\+\+\+)/ { next }
+		/^@@/ { split($2, a, /[-,]/); while (n + 1 < a[2]) { n++; print "//" n }; next }
+		/^[ -]/ { n++; print substr($0, 2) }' "$top/kickoff.patch"
+}
+
+mkdir -p "$tmp/kickoff/contents/ui"
+echo '{}' > "$tmp/kickoff/metadata.json"
+old_side > "$source_menu"
+cp "$source_menu" "$tmp/orig.qml"
+
+update
+check "copy made" copy "$(state)"
+check "three reboot entries" 3 "$(grep -c 'reboot-mode --gui' "$menu")"
+check "other files copied" yes "$([ -f "$copy/metadata.json" ] && echo yes)"
+check "installed Kickoff unchanged" same "$(cmp -s "$source_menu" "$tmp/orig.qml" && echo same)"
+check "no leftovers" 0 "$(find "$tmp/state" -name '*.orig' -o -name '*.rej' -o -name .new | wc -l)"
+
+echo "// newer version" >> "$source_menu"
+update
+check "copy renewed after an update" 1 "$(grep -c 'newer version' "$menu")"
+
+env_script=$tmp/env.sh
+sed "s|@STATEDIR@|$tmp/state|g" "$top/plasma-reboot-menu.sh.in" > "$env_script"
+data_dirs() { env -u XDG_DATA_DIRS sh -c ". '$env_script'; echo \"\${XDG_DATA_DIRS:-unset}\""; }
+check "copy found first" "$tmp/state/share:/usr/local/share:/usr/share" "$(data_dirs)"
+
+echo "changed beyond recognition" > "$source_menu"
+if update 2>/dev/null; then r=0; else r=$?; fi
+check "a Kickoff that does not fit: exit status 1" 1 "$r"
+check "a Kickoff that does not fit: no copy" none "$(state)"
+check "no copy: environment unchanged" unset "$(data_dirs)"
+
+cp "$tmp/orig.qml" "$source_menu"
+update
+unlink "$source_menu"
+update >/dev/null
+check "no Kickoff package: no copy" none "$(state)"
+
+cp "$tmp/orig.qml" "$source_menu"
+update
+update --remove
+check "--remove" none "$(state)"
+
+if [ -n "${KICKOFF:-}" ]; then
+	PLASMA_REBOOT_MENU_SOURCE=$KICKOFF update
+	check "real Kickoff: three reboot entries" 3 "$(grep -c 'reboot-mode --gui' "$menu")"
+	check "real Kickoff: only LeaveButtons.qml differs" 1 \
+		"$(diff -rq "$KICKOFF" "$copy" | wc -l)"
+fi
+
+[ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
+echo "all tests ok"

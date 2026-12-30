@@ -1,0 +1,61 @@
+--- a/contents/ui/LeaveButtons.qml
++++ b/contents/ui/LeaveButtons.qml
+@@ -16,6 +16,7 @@
+ import org.kde.kirigami as Kirigami
+ import org.kde.kitemmodels as KItemModels
+ import org.kde.plasma.plasmoid
++import org.kde.plasma.plasma5support as P5Support
+ 
+ RowLayout {
+     id: root
+@@ -26,7 +27,9 @@
+     // hidden into the overflow menu as long as the available space allows
+     // it.
+     readonly property var __layout: {
+-        const allActionsArePrimary = Plasmoid.configuration.primaryActions === 3;
++        // plasma-reboot-menu: always keep the overflow menu, the extra
++        // reboot entries are in it.
++        const allActionsArePrimary = false;
+         const actionButtonsImplicitWidth = buttonsRepeaterRow.implicitWidth;
+ 
+         let configuredImplicitWidth_IconOnly = actionButtonsImplicitWidth;
+@@ -53,6 +56,13 @@
+ 
+     spacing: kickoff.backgroundMetrics.spacing
+ 
++    // plasma-reboot-menu: runs the commands of the extra reboot entries.
++    P5Support.DataSource {
++        id: rebootCommand
++        engine: "executable"
++        onNewData: (source, data) => disconnectSource(source)
++    }
++
+     Kicker.SystemModel {
+         id: systemModel
+         favoritesModel: kickoff.rootModel.systemFavoritesModel
+@@ -230,5 +240,25 @@
+                 return PlasmaExtras.Menu.TopPosedRightAlignedPopup;
+             }
+         }
++
++        // plasma-reboot-menu: extra reboot entries.
++        PlasmaExtras.MenuItem {
++            text: "Warm Reboot"
++            icon: "system-reboot"
++            onClicked: rebootCommand.connectSource("reboot-mode --gui warm")
++        }
++        PlasmaExtras.MenuItem {
++            text: "Cold Reboot"
++            icon: "system-reboot"
++            onClicked: rebootCommand.connectSource("reboot-mode --gui cold")
++        }
++        PlasmaExtras.MenuItem {
++            text: "Soft Reboot"
++            icon: "system-reboot"
++            onClicked: rebootCommand.connectSource("reboot-mode --gui soft")
++        }
++        PlasmaExtras.MenuItem {
++            separator: true
++        }
+     }
+ }
