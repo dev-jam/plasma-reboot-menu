@@ -1,0 +1,154 @@
+--- a/contents/ui/ItemListDialog.qml
++++ b/contents/ui/ItemListDialog.qml
+@@ -36,7 +36,7 @@
+         id: itemListView
+ 
+         height: {
+-            const m = funnelModel.sourceModel;
++            const m = rebootModel.active ? rebootModel : funnelModel.sourceModel;
+ 
+             if (m === null || m === undefined) {
+                 // TODO: setting height to 0 triggers a warning in PlasmaQuick::Dialog
+@@ -67,7 +67,15 @@
+ 
+         dialog: itemDialog
+ 
+-        model: funnelModel
++        model: rebootModel.active ? rebootModel : funnelModel
++
++        // plasma-reboot-menu: the Power / Session menu with extra entries.
++        RebootModel {
++            id: rebootModel
++
++            systemModel: funnelModel.sourceModel
++            run: command => rebootCommand.connectSource(command)
++        }
+ 
+         Kicker.FunnelModel {
+             id: funnelModel
+--- /dev/null
++++ b/contents/ui/RebootModel.qml
+@@ -0,0 +1,99 @@
++/*
++    SPDX-FileCopyrightText: 2026 Bob Rosbag <mail@bobrosbag.nl>
++
++    SPDX-License-Identifier: GPL-2.0-or-later
++*/
++
++// plasma-reboot-menu: the entries of the Power / Session menu, followed by
++// the reboots. Its functions are those of Kicker's own models that the menu
++// uses. Kicker's model is in C++ and has a fixed list of entries.
++
++import QtQuick
++
++import org.kde.kitemmodels as KItemModels
++
++ListModel {
++    id: root
++
++    property QtObject systemModel: null
++    property var run: null
++
++    // Every other menu keeps its own model.
++    readonly property bool active: String(systemModel).startsWith("SystemModel")
++
++    readonly property bool sorted: false
++    readonly property int separatorCount: active ? 1 : 0
++    readonly property QtObject favoritesModel: active ? systemModel.favoritesModel : null
++
++    readonly property var reboots: ["warm", "cold", "soft"]
++    property int systemCount: 0
++
++    onSystemModelChanged: reload()
++    onActiveChanged: reload()
++
++    readonly property Connections __connections: Connections {
++        target: root.active ? root.systemModel : null
++
++        function onModelReset() {
++            root.reload();
++        }
++    }
++
++    function reload(): void {
++        clear();
++        systemCount = 0;
++
++        if (!active) {
++            return;
++        }
++
++        const favoriteIdRole = systemModel.KItemModels.KRoleNames.role("favoriteId");
++
++        for (let row = 0; row < systemModel.count; ++row) {
++            const index = systemModel.index(row, 0);
++            __add(systemModel.data(index, Qt.DisplayRole), systemModel.data(index, Qt.DecorationRole),
++                systemModel.data(index, favoriteIdRole), false);
++        }
++
++        systemCount = count;
++
++        __add("", "", "", true);
++
++        for (const mode of reboots) {
++            __add(mode.charAt(0).toUpperCase() + mode.slice(1) + " Reboot", "system-reboot", "", false);
++        }
++    }
++
++    function __add(display: string, decoration: string, favoriteId: string, isSeparator: bool): void {
++        append({
++            display,
++            decoration,
++            favoriteId,
++            isSeparator,
++            isParent: false,
++            hasChildren: false,
++            hasActionList: false,
++            disabled: false,
++            url: "",
++        });
++    }
++
++    function trigger(row: int, actionId: string, argument: var): bool {
++        if (row < systemCount) {
++            return systemModel.trigger(row, actionId, argument);
++        }
++
++        const mode = reboots[row - systemCount - 1];
++
++        if (!mode) {
++            return false;
++        }
++
++        run("reboot-mode --gui " + mode);
++        return true;
++    }
++
++    function modelForRow(row: int): QtObject {
++        return null;
++    }
++}
+--- a/contents/ui/main.qml
++++ b/contents/ui/main.qml
+@@ -12,6 +12,7 @@
+ import org.kde.plasma.components as PlasmaComponents3
+ import org.kde.plasma.core as PlasmaCore
+ import org.kde.plasma.plasmoid
++import org.kde.plasma.plasma5support as P5Support
+ import org.kde.plasma.private.kicker as Kicker
+ 
+ PlasmoidItem {
+@@ -162,6 +163,13 @@
+         }
+     }
+ 
++    // plasma-reboot-menu: runs the commands of the extra reboot entries.
++    P5Support.DataSource {
++        id: rebootCommand
++        engine: "executable"
++        onNewData: (source, data) => disconnectSource(source)
++    }
++
+     Kicker.DragHelper {
+         id: dragHelper
+ 

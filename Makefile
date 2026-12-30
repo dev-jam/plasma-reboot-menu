@@ -3,7 +3,7 @@
 #
 # plasma-reboot-menu - install targets
 #
-#   make install     install the update script, the patch and the
+#   make install     install the update script, the patches and the
 #                    environment script of Plasma
 #   make uninstall   remove them (first run the update script with --remove)
 #   make check       syntax checks and the tests in tests/
@@ -27,19 +27,19 @@ all:
 	@:
 
 install:
-	$(INSTALL) -d $(DESTDIR)$(LIBEXECDIR) $(DESTDIR)$(DATADIR) $(DESTDIR)$(ENVDIR)
+	$(INSTALL) -d $(DESTDIR)$(LIBEXECDIR) $(DESTDIR)$(DATADIR)/patches $(DESTDIR)$(ENVDIR)
 	$(SUBST) plasma-reboot-menu-update.in > $(DESTDIR)$(LIBEXECDIR)/plasma-reboot-menu-update
 	chmod 0755 $(DESTDIR)$(LIBEXECDIR)/plasma-reboot-menu-update
 	$(SUBST) plasma-reboot-menu.sh.in > $(DESTDIR)$(ENVDIR)/plasma-reboot-menu.sh
 	chmod 0644 $(DESTDIR)$(ENVDIR)/plasma-reboot-menu.sh
-	$(INSTALL) -m 0644 kickoff.patch $(DESTDIR)$(DATADIR)/
+	$(INSTALL) -m 0644 patches/*.patch $(DESTDIR)$(DATADIR)/patches/
 
 uninstall:
 	rm -f $(DESTDIR)$(LIBEXECDIR)/plasma-reboot-menu-update \
 		$(DESTDIR)$(ENVDIR)/plasma-reboot-menu.sh \
-		$(DESTDIR)$(DATADIR)/kickoff.patch
+		$(addprefix $(DESTDIR)$(DATADIR)/,$(wildcard patches/*.patch))
 
 check:
 	sh -n plasma-reboot-menu-update.in
 	sh -n plasma-reboot-menu.sh.in
-	KICKOFF="$(KICKOFF)" sh tests/run-tests
+	PLASMOIDS="$(PLASMOIDS)" sh tests/run-tests

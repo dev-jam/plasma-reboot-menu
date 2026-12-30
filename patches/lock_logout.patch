@@ -1,0 +1,152 @@
+--- a/contents/config/main.xml
++++ b/contents/config/main.xml
+@@ -38,6 +38,18 @@
+       <label>Show an option to suspend the system suspend.</label>
+       <default>false</default>
+     </entry>
++    <entry name="show_warmReboot" type="Bool">
++      <label>Show an option for a warm reboot (plasma-reboot-menu).</label>
++      <default>false</default>
++    </entry>
++    <entry name="show_coldReboot" type="Bool">
++      <label>Show an option for a cold reboot (plasma-reboot-menu).</label>
++      <default>false</default>
++    </entry>
++    <entry name="show_softReboot" type="Bool">
++      <label>Show an option for a soft reboot (plasma-reboot-menu).</label>
++      <default>false</default>
++    </entry>
+   </group>
+ 
+ </kcfg>
+--- a/contents/ui/ConfigGeneral.qml
++++ b/contents/ui/ConfigGeneral.qml
+@@ -12,7 +12,7 @@
+ import org.kde.kcmutils as KCM
+ 
+ KCM.SimpleKCM {
+-    readonly property int checkedOptions: logout.checked + logoutScreen.checked + shutdown.checked + reboot.checked + lock.checked + switchUser.checked + hibernate.checked + sleep.checked
++    readonly property int checkedOptions: logout.checked + logoutScreen.checked + shutdown.checked + reboot.checked + lock.checked + switchUser.checked + hibernate.checked + sleep.checked + warmReboot.checked + coldReboot.checked + softReboot.checked
+ 
+     property alias cfg_show_requestLogoutScreen: logoutScreen.checked
+     property alias cfg_show_requestLogout: logout.checked
+@@ -24,6 +24,11 @@
+     property alias cfg_show_suspendToDisk: hibernate.checked
+     property alias cfg_show_suspendToRam: sleep.checked
+ 
++    // plasma-reboot-menu
++    property alias cfg_show_warmReboot: warmReboot.checked
++    property alias cfg_show_coldReboot: coldReboot.checked
++    property alias cfg_show_softReboot: softReboot.checked
++
+     Kirigami.FormLayout {
+         SessionManagement {
+             id: session
+@@ -79,5 +84,23 @@
+             icon.name: "system-suspend"
+             enabled: session.canSuspend && (checkedOptions > 1 || !checked)
+         }
++        QtControls.CheckBox {
++            id: warmReboot
++            text: "Warm Reboot"
++            icon.name: "temperature-warm"
++            enabled: checkedOptions > 1 || !checked
++        }
++        QtControls.CheckBox {
++            id: coldReboot
++            text: "Cold Reboot"
++            icon.name: "temperature-cold"
++            enabled: checkedOptions > 1 || !checked
++        }
++        QtControls.CheckBox {
++            id: softReboot
++            text: "Soft Reboot"
++            icon.name: "view-refresh"
++            enabled: checkedOptions > 1 || !checked
++        }
+     }
+ }
+--- a/contents/ui/data.js
++++ b/contents/ui/data.js
+@@ -53,4 +53,25 @@
+     tooltip_mainText: i18n("Hibernate"),
+     tooltip_subText: i18n("Hibernate (suspend to disk)"),
+     requires: "Hibernate"
++}, {
++    // plasma-reboot-menu
++    icon: "temperature-warm",
++    command: "reboot-mode --gui warm",
++    configKey: "warmReboot",
++    tooltip_mainText: "Warm Reboot",
++    tooltip_subText: "Reboot without interrupting the power"
++}, {
++    // plasma-reboot-menu
++    icon: "temperature-cold",
++    command: "reboot-mode --gui cold",
++    configKey: "coldReboot",
++    tooltip_mainText: "Cold Reboot",
++    tooltip_subText: "Reboot with a short power cycle"
++}, {
++    // plasma-reboot-menu
++    icon: "view-refresh",
++    command: "reboot-mode --gui soft",
++    configKey: "softReboot",
++    tooltip_mainText: "Soft Reboot",
++    tooltip_subText: "Restart everything except the kernel"
+ }]
+--- a/contents/ui/main.qml
++++ b/contents/ui/main.qml
+@@ -7,6 +7,7 @@
+ import QtQuick
+ import QtQuick.Layouts
+ import org.kde.plasma.plasmoid
++import org.kde.plasma.plasma5support as P5Support
+ import org.kde.plasma.core as PlasmaCore
+ import "data.js" as Data
+ import org.kde.plasma.private.sessions
+@@ -67,6 +68,13 @@
+             id: session
+         }
+ 
++        // plasma-reboot-menu: runs the commands of the extra reboot entries.
++        P5Support.DataSource {
++            id: rebootCommand
++            engine: "executable"
++            onNewData: (source, data) => disconnectSource(source)
++        }
++
+         Repeater {
+             id: items
+             property int itemWidth: parent.flow==Flow.LeftToRight ? Math.floor(parent.width/visibleButtons) : parent.width
+@@ -95,14 +103,14 @@
+                     case Qt.Key_Enter:
+                     case Qt.Key_Return:
+                     case Qt.Key_Select:
+-                        performOperation(modelData.operation)
++                        performOperation(modelData)
+                         break;
+                     }
+                 }
+ 
+                 TapHandler {
+                     id: tapHandler
+-                    onTapped: performOperation(modelData.operation)
++                    onTapped: performOperation(modelData)
+                 }
+ 
+                 Kirigami.Icon {
+@@ -117,8 +125,12 @@
+             }
+         }
+ 
+-        function performOperation(operation) {
+-            session[operation]()
++        function performOperation(action) {
++            if (action.command) {
++                rebootCommand.connectSource(action.command)
++            } else {
++                session[action.operation]()
++            }
+         }
+     }
+ }

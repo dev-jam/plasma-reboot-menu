@@ -2,54 +2,54 @@
 # Copyright (C) 2026 Bob Rosbag <mail@bobrosbag.nl>
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# plasma-reboot-menu-update - make the copy of Kickoff with the reboot
-# entries, from the Kickoff that is installed now (root)
+# plasma-reboot-menu-update - make copies of Plasma widgets with the reboot
+# entries, from the widgets that are installed now (root)
 #
-#   plasma-reboot-menu-update            make or renew the copy
-#   plasma-reboot-menu-update --remove   remove it
+#   plasma-reboot-menu-update            make or renew the copies
+#   plasma-reboot-menu-update --remove   remove them
 #
-# Without an installed Kickoff package, or when the patch does not fit it
-# (exit status 1), there is no copy and Plasma uses its own Kickoff.
+# There is a patch for every widget: NAME.patch for org.kde.plasma.NAME.
+# A widget that is not installed is skipped. A widget that its patch does
+# not fit gets no copy (exit status 1), so Plasma uses its own.
 
 set -eu
 umask 022
 
-SOURCE=${PLASMA_REBOOT_MENU_SOURCE:-/usr/share/plasma/plasmoids/org.kde.plasma.kickoff}
+SOURCE=${PLASMA_REBOOT_MENU_SOURCE:-/usr/share/plasma/plasmoids}
 STATEDIR=${PLASMA_REBOOT_MENU_STATEDIR:-@STATEDIR@}
-PATCHFILE=${PLASMA_REBOOT_MENU_PATCH:-@DATADIR@/kickoff.patch}
+PATCHES=${PLASMA_REBOOT_MENU_PATCHES:-@DATADIR@/patches}
 
 plasmoids=${STATEDIR:?}/share/plasma/plasmoids
-new=$plasmoids/.new
-
-remove_copy() {
-	rm -rf "${STATEDIR:?}/share"
-}
+new=${STATEDIR:?}/new
+status=0
 
 case ${1:-} in
---remove)
-	remove_copy
-	exit 0
-	;;
-'') ;;
+--remove | '') ;;
 *)
 	echo "usage: plasma-reboot-menu-update [--remove]" >&2
 	exit 2
 	;;
 esac
 
-if [ ! -f "$SOURCE/contents/ui/LeaveButtons.qml" ]; then
-	remove_copy
-	echo "plasma-reboot-menu: no Kickoff package in $SOURCE, no reboot entries"
-	exit 0
-fi
+rm -rf "${STATEDIR:?}/share" "${STATEDIR:?}/new"
+[ "${1:-}" != --remove ] || exit 0
 
-remove_copy
-mkdir -p "$new"
-cp -R "$SOURCE/." "$new/"
-if ! patch --quiet --forward --batch --no-backup-if-mismatch -p1 -d "$new" \
-	< "$PATCHFILE" >/dev/null; then
-	remove_copy
-	echo "plasma-reboot-menu: this Kickoff has changed too much, no reboot entries" >&2
-	exit 1
-fi
-mv "$new" "$plasmoids/org.kde.plasma.kickoff"
+for patchfile in "$PATCHES"/*.patch; do
+	widget=org.kde.plasma.$(basename "$patchfile" .patch)
+	if [ ! -f "$SOURCE/$widget/metadata.json" ]; then
+		echo "plasma-reboot-menu: no $widget in $SOURCE, skipped"
+		continue
+	fi
+	mkdir -p "$new" "$plasmoids"
+	cp -R "$SOURCE/$widget/." "$new/"
+	if patch --quiet --forward --batch --no-backup-if-mismatch -p1 -d "$new" \
+		< "$patchfile" >/dev/null; then
+		mv "$new" "$plasmoids/$widget"
+	else
+		rm -rf "${STATEDIR:?}/new"
+		echo "plasma-reboot-menu: $widget has changed too much, no reboot entries there" >&2
+		status=1
+	fi
+done
+
+exit "$status"

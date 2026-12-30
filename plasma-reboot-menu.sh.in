@@ -1,10 +1,10 @@
 # Copyright (C) 2026 Bob Rosbag <mail@bobrosbag.nl>
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Read by startplasma: Plasma then finds the Kickoff copy with the reboot
-# entries before the one in /usr/share.
+# Read by startplasma: Plasma then finds the widgets with the reboot entries
+# before the ones in /usr/share.
 
-if [ -d @STATEDIR@/share/plasma/plasmoids/org.kde.plasma.kickoff ]; then
+if [ -d @STATEDIR@/share/plasma/plasmoids ]; then
 	XDG_DATA_DIRS=@STATEDIR@/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
 	export XDG_DATA_DIRS
 fi

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Tests of the update and environment scripts in a temporary directory.
-# The test Kickoff holds only the lines that the patch needs, taken from
-# the patch itself. KICKOFF=DIR also tests with a real Kickoff package.
+# The test widgets hold only the lines that the patches need, taken from
+# the patches themselves. PLASMOIDS=DIR also tests with real widgets.
 
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,12 +12,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp:?}"' EXIT
 fails=0
 
-export PLASMA_REBOOT_MENU_SOURCE="$tmp/kickoff"
+export PLASMA_REBOOT_MENU_SOURCE="$tmp/plasmoids"
 export PLASMA_REBOOT_MENU_STATEDIR="$tmp/state"
-export PLASMA_REBOOT_MENU_PATCH="$top/kickoff.patch"
-copy=$tmp/state/share/plasma/plasmoids/org.kde.plasma.kickoff
-menu=$copy/contents/ui/LeaveButtons.qml
-source_menu=$tmp/kickoff/contents/ui/LeaveButtons.qml
+export PLASMA_REBOOT_MENU_PATCHES="$top/patches"
+copies=$tmp/state/share/plasma/plasmoids
+widgets="kicker kickoff lock_logout"
 
 check() { # description expected actual
 	if [ "$2" = "$3" ]; then
@@ -28,58 +27,71 @@ check() { # description expected actual
 	fi
 }
 update() { sh "$top/plasma-reboot-menu-update.in" "$@"; }
-state() { if [ -e "$copy" ]; then echo copy; else echo none; fi; }
-
-# The old side of every hunk, at its own line number.
-old_side() {
-	awk '/^(---|\+\+\+)/ { next }
-		/^@@/ { split($2, a, /[-,]/); while (n + 1 < a[2]) { n++; print "//" n }; next }
-		/^[ -]/ { n++; print substr($0, 2) }' "$top/kickoff.patch"
+state() { # the widgets that have a copy
+	for w in $widgets; do
+		[ ! -e "$copies/org.kde.plasma.$w" ] || printf '%s ' "$w"
+	done
+}
+commands() { # widget: how many of the three commands it has
+	n=0
+	for m in warm cold soft; do
+		if grep -rqE "reboot-mode --gui ($m|\" \+ mode)" "$copies/org.kde.plasma.$1"; then
+			n=$((n + 1))
+		fi
+	done
+	echo "$n"
 }
 
-mkdir -p "$tmp/kickoff/contents/ui"
-echo '{}' > "$tmp/kickoff/metadata.json"
-old_side > "$source_menu"
-cp "$source_menu" "$tmp/orig.qml"
+# The old side of the hunks, at their own line numbers, for every file that
+# the patch changes (not for the ones it adds).
+make_widget() { # name
+	dir=$tmp/plasmoids/org.kde.plasma.$1
+	mkdir -p "$dir/contents/ui" "$dir/contents/config"
+	echo '{}' > "$dir/metadata.json"
+	awk -v dir="$dir/" '
+		/^--- / { file = ($2 == "/dev/null") ? "" : dir substr($2, 3); n = 0; next }
+		/^\+\+\+ / { next }
+		/^@@/ { split($2, a, /[-,]/); while (file && n + 1 < a[2]) { n++; print "//" n > file }; next }
+		file && /^[ -]/ { n++; print substr($0, 2) > file }
+		file && /^$/ { n++; print "" > file }' "$top/patches/$1.patch"
+}
+
+for w in $widgets; do make_widget "$w"; done
+cp -R "$tmp/plasmoids" "$tmp/orig"
 
 update
-check "copy made" copy "$(state)"
-check "three reboot entries" 3 "$(grep -c 'reboot-mode --gui' "$menu")"
-check "other files copied" yes "$([ -f "$copy/metadata.json" ] && echo yes)"
-check "installed Kickoff unchanged" same "$(cmp -s "$source_menu" "$tmp/orig.qml" && echo same)"
-check "no leftovers" 0 "$(find "$tmp/state" -name '*.orig' -o -name '*.rej' -o -name .new | wc -l)"
+check "a copy of every widget" "kicker kickoff lock_logout " "$(state)"
+for w in $widgets; do check "$w: three reboots" 3 "$(commands "$w")"; done
+check "installed widgets unchanged" same "$(diff -r "$tmp/plasmoids" "$tmp/orig" && echo same)"
+check "no leftovers" 0 "$(find "$tmp/state" -name '*.orig' -o -name '*.rej' -o -name new | wc -l)"
 
-echo "// newer version" >> "$source_menu"
+echo "// newer version" >> "$tmp/plasmoids/org.kde.plasma.kicker/contents/ui/main.qml"
 update
-check "copy renewed after an update" 1 "$(grep -c 'newer version' "$menu")"
+check "copy renewed after an update" 1 \
+	"$(grep -c 'newer version' "$copies/org.kde.plasma.kicker/contents/ui/main.qml")"
 
 env_script=$tmp/env.sh
 sed "s|@STATEDIR@|$tmp/state|g" "$top/plasma-reboot-menu.sh.in" > "$env_script"
 data_dirs() { env -u XDG_DATA_DIRS sh -c ". '$env_script'; echo \"\${XDG_DATA_DIRS:-unset}\""; }
-check "copy found first" "$tmp/state/share:/usr/local/share:/usr/share" "$(data_dirs)"
+check "copies found first" "$tmp/state/share:/usr/local/share:/usr/share" "$(data_dirs)"
 
-echo "changed beyond recognition" > "$source_menu"
+echo "changed beyond recognition" > "$tmp/plasmoids/org.kde.plasma.kicker/contents/ui/main.qml"
 if update 2>/dev/null; then r=0; else r=$?; fi
-check "a Kickoff that does not fit: exit status 1" 1 "$r"
-check "a Kickoff that does not fit: no copy" none "$(state)"
-check "no copy: environment unchanged" unset "$(data_dirs)"
+check "a widget that does not fit: exit status 1" 1 "$r"
+check "a widget that does not fit: only the others" "kickoff lock_logout " "$(state)"
 
-cp "$tmp/orig.qml" "$source_menu"
-update
-unlink "$source_menu"
+unlink "$tmp/plasmoids/org.kde.plasma.kicker/metadata.json"
 update >/dev/null
-check "no Kickoff package: no copy" none "$(state)"
+check "a widget that is not installed is skipped" "kickoff lock_logout " "$(state)"
 
-cp "$tmp/orig.qml" "$source_menu"
-update
 update --remove
-check "--remove" none "$(state)"
+check "--remove" "" "$(state)"
+check "no copies: environment unchanged" unset "$(data_dirs)"
 
-if [ -n "${KICKOFF:-}" ]; then
-	PLASMA_REBOOT_MENU_SOURCE=$KICKOFF update
-	check "real Kickoff: three reboot entries" 3 "$(grep -c 'reboot-mode --gui' "$menu")"
-	check "real Kickoff: only LeaveButtons.qml differs" 1 \
-		"$(diff -rq "$KICKOFF" "$copy" | wc -l)"
+if [ -n "${PLASMOIDS:-}" ]; then
+	PLASMA_REBOOT_MENU_SOURCE=$PLASMOIDS update
+	check "real widgets: a copy of every widget" "kicker kickoff lock_logout " "$(state)"
+	for w in $widgets; do check "real $w: three reboots" 3 "$(commands "$w")"; done
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
