@@ -42,4 +42,4 @@ uninstall:
 check:
 	sh -n plasma-reboot-menu-update.in
 	sh -n plasma-reboot-menu.sh.in
-	PLASMOIDS="$(PLASMOIDS)" sh tests/run-tests
+	PLASMA="$(PLASMA)" sh tests/run-tests

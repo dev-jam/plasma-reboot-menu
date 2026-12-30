@@ -1,0 +1,82 @@
+--- a/contents/logout/Logout.qml
++++ b/contents/logout/Logout.qml
+@@ -11,6 +11,7 @@
+ import org.kde.plasma.components 3.0 as PlasmaComponents
+ import org.kde.coreaddons 1.0 as KCoreAddons
+ import org.kde.kirigami 2.20 as Kirigami
++import org.kde.plasma.plasma5support as P5Support
+ 
+ import org.kde.breeze.components
+ import "timer.js" as AutoTriggerTimer
+@@ -63,6 +64,21 @@
+ 
+     KCoreAddons.KUser {
+         id: kuser
++    }
++
++    // plasma-reboot-menu: the command has to outlive this screen, which
++    // closes first so that it does not cover a dialog or password prompt.
++    P5Support.DataSource {
++        id: rebootMode
++        engine: "executable"
++        function run(mode) {
++            const command = "reboot-mode --gui " + mode;
++            connectSource("systemd-run --user --collect --quiet " + command + " || setsid -f " + command + " >/dev/null 2>&1");
++        }
++        onNewData: source => {
++            disconnectSource(source);
++            root.cancelRequested();
++        }
+     }
+ 
+     // For showing an "other users are logged in" hint
+@@ -208,6 +224,7 @@
+         RowLayout {
+             id: logoutButtonsRow
+             spacing: Kirigami.Units.largeSpacing
++            Keys.onDownPressed: if (rebootModesRow.visible) warmRebootButton.forceActiveFocus()
+             Layout.topMargin: Kirigami.Units.gridUnit * 2 - column.spacing
+             Layout.alignment: Qt.AlignHCenter
+             LogoutButton {
+@@ -321,5 +338,41 @@
+                 KeyNavigation.right: suspendButton.visible ? suspendButton : (hibernateButton.visible ? hibernateButton : rebootButton)
+             }
+         }
++
++        // plasma-reboot-menu
++        RowLayout {
++            id: rebootModesRow
++            spacing: Kirigami.Units.largeSpacing
++            Layout.topMargin: Kirigami.Units.gridUnit
++            Layout.alignment: Qt.AlignHCenter
++            visible: maysd && root.showAllOptions
++            LogoutButton {
++                id: warmRebootButton
++                icon.name: "temperature-warm"
++                text: "&Warm Reboot"
++                onClicked: rebootMode.run("warm")
++                KeyNavigation.left: softRebootButton
++                KeyNavigation.right: coldRebootButton
++                KeyNavigation.up: shutdownButton
++            }
++            LogoutButton {
++                id: coldRebootButton
++                icon.name: "temperature-cold"
++                text: "C&old Reboot"
++                onClicked: rebootMode.run("cold")
++                KeyNavigation.left: warmRebootButton
++                KeyNavigation.right: softRebootButton
++                KeyNavigation.up: shutdownButton
++            }
++            LogoutButton {
++                id: softRebootButton
++                icon.name: "view-refresh"
++                text: "So&ft Reboot"
++                onClicked: rebootMode.run("soft")
++                KeyNavigation.left: coldRebootButton
++                KeyNavigation.right: warmRebootButton
++                KeyNavigation.up: shutdownButton
++            }
++        }
+     }
+ }
